@@ -1,6 +1,6 @@
 # Linden Street · 3D city flood simulation in JavaScript
 
-**[Download the starter ZIP](https://github.com/Maitham16/city_flood_javascript/releases/download/v1.0.0/Linden-Street-Starter.zip)** · **[Download the finished ZIP](https://github.com/Maitham16/city_flood_javascript/releases/download/v1.0.0/Linden-Street-Finished.zip)**
+**[Download the starter ZIP](https://github.com/Maitham16/city_flood_javascript/releases/download/v1.0.1/Linden-Street-Starter.zip)** · **[Download the finished ZIP](https://github.com/Maitham16/city_flood_javascript/releases/download/v1.0.1/Linden-Street-Finished.zip)**
 
 Place houses in Three.js, program a simple water balance, and test how much rain it takes to flood the sidewalk. This is a classroom model with a flat road and uniform water depth. It cannot predict a real flood.
 
@@ -33,7 +33,7 @@ addHouse(-6);
 extendStreet();
 ```
 
-Each call to `addHouse(x)` places an existing model. Look for red in the center, yellow on the right, and blue on the left. The argument sets the center in meters. The houses are six meters wide. Try changing 6 to 5 to see the overlap warning. Restore it to 6. The last line duplicates this block to make a longer, two-sided street.
+Each call to `addHouse(x)` places an existing model. Look for red in the center, yellow on the right, and blue on the left. The argument sets the center in meters. The marker under the first house shows its six-meter width. It disappears when you add the next house. Try changing 6 to 5 to see the overlap warning. Restore it to 6. The last line duplicates this block to make a longer, two-sided street.
 
 ## 2 · Track the water
 

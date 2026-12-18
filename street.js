@@ -236,9 +236,10 @@ function render(t=0,viewName=viewMode,u=0,level=lastLevel,rate=0){
     area.visible=false;
     camera.fov=36.5;camera.updateProjectionMatrix();
     drawWater(level,rate,t,false);
-    window.drawCity(houses.length,1,0,0,0);
+    window.drawCity(houses.length,1,0,0,houses.length===1?1:0);
     return;
   }
+  measure(0);
   area.visible=true;
   previousTurn=null;
   drawWater(Math.max(0,level),rate,t,true);
@@ -302,7 +303,7 @@ async function loadLesson(replay=false){
           start??=now;
           const progress=Math.min(1,(now-start)/800);
           drawWater(0,0,0,false);
-          window.drawCity(houses.length,progress);
+          window.drawCity(houses.length,progress,0,0,houses.length===1 && progress===1?1:0);
           if(progress===1)resolve();
           else requestAnimationFrame(build);
         }
