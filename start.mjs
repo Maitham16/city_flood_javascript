@@ -22,7 +22,7 @@ const server=createServer(async (req,res)=>{
     res.writeHead(204).end();return;
   }
   const p=url.pathname==='/'?'index.html':url.pathname.slice(1);
-  if(req.method!=='GET'||!(/^(?:city\.js|index\.html|street\.js|measure\.js|distance\.js|assets\/[a-z]+\.glb|vendor\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[a-z]+)*\.js)$/.test(p))){
+  if(req.method!=='GET'||!(/^(?:city\.js|index\.html|street\.js|measure\.js|weather\.js|distance\.js|assets\/[a-z]+\.glb|vendor\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[a-z]+)*\.js)$/.test(p))){
     res.writeHead(404).end();return;
   }
   try{

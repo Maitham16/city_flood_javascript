@@ -1,3 +1,4 @@
+import {weather,curb} from './weather.js';
 import {makeRuler} from './measure.js';
 import {horizon} from './distance.js';
 import * as T from 'three';
@@ -5,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 const renderer = new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-const W=1660,H=1440;
+const W=Math.min(1660,Math.max(800,Math.round(innerWidth*devicePixelRatio))),H=Math.round(W*1440/1660);
 renderer.setSize(W,H,false);
 document.body.appendChild(renderer.domElement);
 renderer.shadowMap.enabled=true;
@@ -19,6 +20,13 @@ scene.fog=new T.Fog(0xc7d2d8,39,126);
 const vista=new T.Scene();
 vista.fog=new T.FogExp2(0xc5c9ca,.013);
 horizon(vista);
+const skyline=vista.children.find(o=>o.isInstancedMesh);
+for(const side of [-1,1]){
+  const towers=skyline.clone();
+  towers.rotation.y=side*Math.PI/2;
+  towers.position.set(-side*37,0,12);
+  vista.add(towers);
+}
 vista.add(new T.HemisphereLight(0xfff0cf,0x768da0,1.8));
 const west=new T.DirectionalLight(0xffedd7,1.8);
 west.position.set(-20,25,-6);vista.add(west);
@@ -58,7 +66,7 @@ sun.target.position.set(0,4,0);
 Object.assign(sun.shadow.camera,{left:-19,right:19,top:18,bottom:-17,near:.25,far:69});
 sun.shadow.camera.updateProjectionMatrix();
 sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048);
+sun.shadow.mapSize.set(1536,1536);
 sun.shadow.normalBias=.018;sun.shadow.bias=-.00015;sun.shadow.radius=3.15;
 scene.add(sun,sun.target);
 const rim=new T.DirectionalLight(0xc1dbff,1.25);
@@ -82,7 +90,7 @@ const road=new Reflector(new T.PlaneGeometry(25.95,6.01),{color:0x9caab2,texture
 road.position.set(0,-.1324,9.755);
 road.rotation.x=-Math.PI/2;
 road.material.transparent=true;
-road.material.fragmentShader=road.material.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>').replace('#include <tonemapping_fragment>', 'gl_FragColor.a = 0.245;\n#include <tonemapping_fragment>');
+road.material.fragmentShader=road.material.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.a = 0.245;\n#include <tonemapping_fragment>');
 road.material.depthWrite=false;
 scene.add(road);
 // A continuous ground plane is visible beyond the street.
@@ -140,13 +148,57 @@ window.drawCity=(count,progress=1,turn=0,establish=0,scale=0)=>{
   renderer.render(scene,camera);
   return positions.slice(0,count);
 };
-// Listen for saved edits, then run city.js as a browser module.
-const message=document.querySelector('output');
-let current=null, revision=0, busy=false;
-let visible=[];
-window.ready=false;
-function reset(){
-  // Retain the shared model geometry, remove only per-house instances.
+// The list of positions is rebuilt each time city.js is saved.
+let next=[], extended=false, rainRate=0, stepFunction=null, reading=null;
+function addHouse(x) {
+  if (!Number.isFinite(x)) throw Error('Use a number inside addHouse().');
+  if (next.some(p => Math.abs(p-x)<6)) {
+    throw Error('Houses overlap. Keep their centers at least 6 m apart.');
+  }
+  next.push(x);
+}
+function extendStreet() { extended=true; }
+function showWater(depth) {
+  if (!Number.isFinite(depth)) throw Error('Use a number for depth.');
+  reading=depth;
+}
+function runStorm(rain, step) {
+  if (!Number.isFinite(rain) || rain<0) throw Error('Use a positive rain amount or zero.');
+  if (typeof step!=='function') throw Error('Pass step without parentheses.');
+  rainRate=rain;
+  stepFunction=step;
+}
+Object.assign(window,{addHouse,extendStreet,showWater,runStorm});
+
+// Copy the row of attached houses and its roads, including a facing row.
+const area=new T.Group();
+scene.add(area);
+function copyBlock(x, facing) {
+  const block=new T.Group();
+  block.add(site.clone());
+  for(const house of houses)block.add(house.clone());
+  const lamps=[];
+  block.traverse(o=>{
+    if(o.isLight)lamps.push(o);
+    if(o.isMesh){o.castShadow=false;o.receiveShadow=false}
+  });
+  lamps.forEach(o=>o.removeFromParent());
+  block.position.x=x;
+  if(facing){block.rotation.y=Math.PI;block.position.z=25.6;}
+  area.add(block);
+}
+const joiningRoad=new T.Mesh(new T.PlaneGeometry(130,12.12),new T.MeshStandardMaterial({color:0x40474a,roughness:.7}));
+joiningRoad.rotation.x=-Math.PI/2;
+joiningRoad.position.set(0,-.136,12.8);
+function buildBlocks() {
+  area.add(joiningRoad);
+  for(const x of [-52,-26,0,26,52]){
+    if(x!==0)copyBlock(x,false);
+    copyBlock(x,true);
+  }
+}
+function resetScene(){
+  area.clear();
   for(const h of houses){
     scene.remove(h);
     h.traverse(o=>{if(o.isMesh)o.material.dispose()});
@@ -154,45 +206,130 @@ function reset(){
   decks.forEach(o=>o.geometry.dispose());
   houses.length=positions.length=decks.length=planes.length=0;
 }
-async function update(){
+const drawWater=weather(scene,camera,road);
+const note=document.querySelector('output');
+const manual=new URLSearchParams(location.search).has('capture');
+let revision=0, previous=null, busy=false, frameId=0, serial=0;
+let saved=[], seconds=0, tick=0, lastLevel=0, previousLevel=0, forecast=[], viewMode='Street';
+const smooth=x=>x*x*(3-2*x);
+const clamp=x=>Math.max(0,Math.min(1,x));
+const display=document.querySelector('#display'),controls=document.querySelector('nav');
+const cur=document.querySelector('#level'),clock=document.querySelector('#count'),state=document.querySelector('#state');
+function status(depth,step){
+  const level=Number(depth.toFixed(3));
+  display.hidden=reading===null&&!stepFunction;
+  cur.textContent=level+' mm';
+  clock.textContent=stepFunction?'Step '+step+' / 10':'Road depth';
+  state.textContent=level===curb?'At curb':level>curb?(+(level-curb).toFixed(2))+' mm over curb':(+(curb-level).toFixed(2))+' mm to curb';
+  display.classList.toggle('over',level>curb);
+  controls.hidden=!extended;
+  document.querySelector('#replay').hidden=!stepFunction;
+}
+function aim(pos,target,fov){
+  camera.fov=fov;camera.updateProjectionMatrix();camera.position.fromArray(pos);camera.lookAt(...target);
+}
+function render(t=0,viewName=viewMode,u=0,level=lastLevel,rate=0){
+  const overcast=Math.min(1,rate/35);
+  sun.intensity=2.1-.94*overcast;
+  sky.intensity=1.04-.26*overcast;
+  if(!extended || viewName==='Lots'){
+    area.visible=false;
+    camera.fov=36.5;camera.updateProjectionMatrix();
+    drawWater(level,rate,t,false);
+    window.drawCity(houses.length,1,0,0,0);
+    return;
+  }
+  area.visible=true;
+  previousTurn=null;
+  drawWater(Math.max(0,level),rate,t,true);
+  const m=smooth(clamp(u));
+  if(viewName==='Curb')aim([1.98-.3*m,.42,8.52],[.01,-.015,6.51],36);
+  else if(viewName==='Door')aim([1.1-.9*m,.72,9.96],[0,1.18,4.2],42);
+  else if(viewName==='Aerial')aim([12-7*m,29-13*m,19.5],[-3,1,10],50);
+  else if(viewName==='Crossing')aim([11-6*m,2.1-.8*m,11.5],[-5,1.7,6.0],47);
+  else if(viewName==='Wide')aim([11-6*m,1.6-.95*m,12.9],[-6,1.95,9.6],48);
+  else aim([5-3.1*m,2.5-.81*m,12.1],[-5.8,2.45,7.3],48);
+  drawDistant();
+  renderer.render(scene,camera);
+}
+function animate(startTime,myID){
+  if(myID!==serial)return;
+  seconds=(performance.now()-startTime)/1000;
+  while(stepFunction && tick<10 && seconds>=tick+1) {
+    previousLevel=lastLevel;
+    stepFunction();
+    lastLevel=reading??0;
+    tick++;
+    status(lastLevel,tick);
+  }
+  const h=previousLevel+(lastLevel-previousLevel)*smooth(clamp((seconds-tick)/.26));
+  render(seconds,viewMode,0,h,seconds<10?rainRate:0);
+  if(seconds<10.36) frameId=requestAnimationFrame(()=>animate(startTime,myID));
+}
+async function loadLesson(replay=false){
   if(busy)return;
   busy=true;
-  try {
+  try{
     const response=await fetch('./city.js',{cache:'no-store'});
     if(!response.ok)throw Error('Save your file as city.js.');
     const text=await response.text();
-    if(current===text)return;
-    current=text;
-    message.textContent='';
-    const next=[];
-    window.addHouse=x=>{
-      if(!Number.isFinite(x))throw Error('Use a number inside addHouse().');
-      if(next.some(k=>Math.abs(k-x)<6))throw Error('These houses overlap. Leave six meters between centers.');
-      next.push(x);
-    };
+    if(!replay&&text===previous)return;
+    previous=text;
+    serial++;cancelAnimationFrame(frameId);
+    note.textContent='';
+    next=[];extended=false;reading=null;stepFunction=null;rainRate=0;
     await import('./city.js?save='+(++revision));
-    const showBuild=next.length===visible.length+1&&visible.every((value,i)=>value===next[i]);
-    reset();
+    const showBuild=!extended&&next.length===saved.length+1&&saved.every((v,i)=>v===next[i]);
+    resetScene();
     next.forEach(x=>placeHouse(x));
-    if(showBuild){
+    if(extended)buildBlocks();
+    saved=next.slice();
+    for(const plane of planes)plane.constant=15;
+    for(const deck of decks)deck.visible=false;
+    if(extended)houses.forEach(o=>o.visible=true);
+    seconds=0;tick=0;lastLevel=previousLevel=reading??0;
+    status(lastLevel,0);
+    await fetch('./result?x='+saved.join(','),{method:'POST'});
+    if(manual){
+      forecast=[lastLevel];
+      if(stepFunction)for(let k=1;k<=10;k++){stepFunction();forecast.push(reading??0);}
+      render();
+    }else if(stepFunction)animate(performance.now(),serial);
+    else if(showBuild){
       await new Promise(resolve=>{
         let start;
         function build(now){
           start??=now;
           const progress=Math.min(1,(now-start)/800);
+          drawWater(0,0,0,false);
           window.drawCity(houses.length,progress);
           if(progress===1)resolve();
           else requestAnimationFrame(build);
         }
         requestAnimationFrame(build);
       });
-    }else window.drawCity(houses.length);
-    visible=next;
-    await fetch('./result?x='+visible.join(','),{method:'POST'});
+    }else render();
     window.ready=true;
-  }catch(e){message.textContent=e.message}
+  }catch(e){note.textContent=e.message}
   finally{busy=false}
 }
-window.drawCity(0);
-await update();
-setInterval(update,400);
+for(const button of document.querySelectorAll('button[data-view]')){
+  button.onclick=()=>{viewMode=button.dataset.view;render(seconds,viewMode,0,lastLevel,stepFunction&&seconds<10?rainRate:0)};
+}
+document.querySelector('#replay').onclick=()=>loadLesson(true);
+if(manual){
+  window.lesson={
+    load:()=>loadLesson(true),
+    get data(){return {positions:saved,extended,forecast,rainRate,message:note.textContent}},
+    frame:(t,v,u)=>{
+      const s=Math.min(10,Math.floor(t));
+      const d=forecast[s]??forecast[0],p=forecast[Math.max(0,s-1)]??forecast[0];
+      const h=p+(d-p)*smooth(clamp((t-s)/.26));
+      status(d,s);
+      render(t,v,u,h,t<10?rainRate:0);
+      return d;
+    }
+  };
+}
+await loadLesson();
+if(!manual)setInterval(()=>loadLesson(),480);

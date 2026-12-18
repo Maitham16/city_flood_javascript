@@ -1,5 +1,17 @@
 <!DOCTYPE html>
-<html lang="en"><meta charset="UTF-8"><title>Linden Street</title>
-<style>body{margin:0;background:#c4cbd0}canvas{display:block;width:100vw;height:100vh;object-fit:contain}output{position:fixed;left:1em;bottom:1em;color:white;background:#7a2919;border-radius:8px;font:18px system-ui;padding:.8em}output:empty{display:none}</style>
-<script type="importmap">{"imports":{"three":"./vendor/build/three.module.js","three/addons/":"./vendor/examples/jsm/"}}</script>
-<body><output role="status"></output><script type="module" src="street.js"></script></body></html>
+<html lang="en"><head><meta charset="UTF-8"><title>Linden Street · Kilizu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#17252c;overflow:hidden;font-family:system-ui,sans-serif;color:white}
+canvas{display:block;width:100vw;height:100dvh;object-fit:contain}
+main{width:min(100vw,115.2778dvh);height:min(100dvh,86.747vw);position:absolute;inset:0;margin:auto;pointer-events:none}
+output,#display,nav{position:absolute;background:rgba(15,27,34,.91);border:1px solid #fff3;border-radius:12px;box-shadow:0 2px 10px #0f141923;padding:.65em 1em;font-size:clamp(14px,2.1vmin,22px)}
+output{left:4%;bottom:16%;background:#913613;z-index:3;max-width:90%}output:empty,[hidden]{display:none!important}
+#display{top:3%;left:3%;line-height:1.35}#display b{display:block;color:#9be2fc;font-size:1.7em;font-weight:650;font-variant-numeric:tabular-nums}
+#display.over b{color:#ffd18d}#state{display:block}nav{bottom:3%;left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:auto;font-size:clamp(13px,1.8vmin,20px);padding:.32em;display:flex;gap:.24em}
+button{color:white;cursor:pointer;background:transparent;border:0;border-radius:7px;padding:.56em .7em;font:inherit}button:hover,button:focus{background:#465b65}#replay{background:#e5f3f5;color:#13262e}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/build/three.module.js","three/addons/":"./vendor/examples/jsm/"}}</script></head>
+<body><main><output role="alert"></output><div id="display" hidden><span id="count"></span><b id="level"></b><span id="state"></span></div>
+<nav hidden aria-label="View"><button data-view="Aerial">Aerial</button><button data-view="Street">Street</button><button data-view="Curb">Curb</button><button data-view="Door">Door</button><button id="replay">Replay</button></nav>
+</main><script type="module" src="street.js"></script></body></html>
